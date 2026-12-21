@@ -9,7 +9,7 @@
 
 pub mod keys;
 
-pub use keys::CONTRACT;
+pub use keys::{CONTRACT, Holder, KeyError, KeyKind, KeyRef, Registry, Rotation, parse_date};
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
