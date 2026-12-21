@@ -147,3 +147,8 @@ cargo clippy --all-targets --locked -- -D warnings
 The static release binary is built by `.ci/caik-release-build.sh`
 (declared in `.ci/release.toml`); see `SECURITY.md` for the reporting
 channel.
+
+## Licence
+
+LGPL-3.0-only WITH LGPL-3.0-linking-exception. See `LICENSE` and
+`LICENSES/`.
