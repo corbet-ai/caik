@@ -1,0 +1,29 @@
+[package]
+name = "caik"
+version = "0.1.0"
+edition = "2024"
+description = "caik: Keys for the cai family — credential references, certificates and rotation metadata; never key material"
+repository = "https://git.corbet.ch/corbet-ai/caik"
+publish = false
+
+[[bin]]
+name = "caik"
+path = "src/bin/caik.rs"
+
+[workspace]
+members = ["."]
+default-members = ["."]
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
