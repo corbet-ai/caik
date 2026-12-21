@@ -81,22 +81,49 @@ non-leap Feb 29 are rejected).
 ```sh
 caik --version
 caik check <file.toml> [--json]
+caik due <file.toml> [--today YYYY-MM-DD] [--json]
 ```
 
 `caik check` loads a registry, validates every reference, and reports a
 count. It never prints secret values or holder path values.
 
-Exit codes (one contract for all subcommands, including future ones such
-as `due`):
+Exit codes (one contract shared by `check` and `due`):
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. |
-| `1` | Validation/data failure (invalid registry contents, unreadable registry, or other data error). |
-| `2` | Usage failure (missing file argument, unknown subcommand/option shape, bad `--today` value). |
+| `0` | Success (`check`: valid registry; `due`: all keys fresh). |
+| `1` | Validation/data failure (invalid registry contents, unreadable registry, or other data error), or `due` found at least one key due soon, overdue, or never rotated. |
+| `2` | Usage failure (missing file argument, unknown subcommand/option shape, unexpected argument, missing/invalid `--today` value). |
 
 Errors are structured as `error: <kind>: <subject>` on stderr (kind and
 id/subject only; no offending value is echoed).
+
+## Rotation reporting
+
+Report rotation status from declared registry metadata alone:
+
+```sh
+caik due keys.toml
+caik due keys.toml --today 2026-05-01
+caik due keys.toml --today 2026-05-01 --json
+```
+
+- **Metadata only:** `caik due` performs pure civil-date arithmetic over
+  `last_rotated`, `interval_days`, and `warn_before_days`. No rotation is
+  performed, no secret store is accessed, and output contains key ids and
+  day counts only — never holder paths or values.
+- **Reproducible checks:** pass `--today YYYY-MM-DD` (or `--today=YYYY-MM-DD`)
+  to pin the reference date. When omitted, the current UTC system date is
+  used.
+- **Output:** non-fresh keys are listed sorted by id (`<id> overdue by Nd`,
+  `<id> due in Nd`, `<id> never rotated`), followed by `ok: N fresh`; fresh
+  keys appear only in the count. `--json` emits
+  `{"today":"YYYY-MM-DD","due":[...],"overdue":[...],"never_rotated":[...],"fresh":N}`
+  derived from the same report type.
+- **Exit codes:** follows the shared exit-code contract table above
+  (`0` when all keys are fresh; `1` when any key needs attention or on
+  registry/data errors; `2` on usage errors including missing or invalid
+  `--today`).
 
 ## Not here
 

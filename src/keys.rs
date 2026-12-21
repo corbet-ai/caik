@@ -104,6 +104,149 @@ impl Default for Rotation {
     }
 }
 
+/// Computed rotation status relative to a reference date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationStatus {
+    Fresh,
+    DueSoon { days_left: i64 },
+    Overdue { days_over: i64 },
+    NeverRotated,
+}
+
+impl Rotation {
+    /// Compute rotation status on `today` (`(year, month, day)`).
+    ///
+    /// `Registry::load` and `Registry::from_toml_str` validate `last_rotated`
+    /// with [`parse_date`], so an unparsable stored date is unreachable through
+    /// validated registries. A debug assertion catches direct construction of
+    /// an unvalidated `Rotation` with a malformed date; in release builds the
+    /// defensive fallback returns [`RotationStatus::NeverRotated`].
+    pub fn status_on(&self, today: (i32, u32, u32)) -> RotationStatus {
+        let Some(raw) = self.last_rotated.as_deref() else {
+            return RotationStatus::NeverRotated;
+        };
+        let Ok((ly, lm, ld)) = parse_date(raw) else {
+            debug_assert!(
+                false,
+                "unvalidated Rotation: last_rotated must be a valid YYYY-MM-DD date"
+            );
+            return RotationStatus::NeverRotated;
+        };
+        let due_day = days_from_civil(ly, lm, ld) + i64::from(self.interval_days);
+        let days_left = due_day - days_from_civil(today.0, today.1, today.2);
+        if days_left < 0 {
+            RotationStatus::Overdue {
+                days_over: -days_left,
+            }
+        } else if days_left <= i64::from(self.warn_before_days) {
+            RotationStatus::DueSoon { days_left }
+        } else {
+            RotationStatus::Fresh
+        }
+    }
+}
+
+/// A key reference approaching its rotation deadline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DueEntry {
+    pub id: String,
+    pub days_left: i64,
+}
+
+/// A key reference past its rotation deadline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct OverdueEntry {
+    pub id: String,
+    pub days_over: i64,
+}
+
+/// JSON-serializable rotation report containing ids and day counts only.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RotationReport {
+    pub today: String,
+    pub due: Vec<DueEntry>,
+    pub overdue: Vec<OverdueEntry>,
+    pub never_rotated: Vec<String>,
+    pub fresh: usize,
+}
+
+impl RotationReport {
+    /// True when any key is due soon, overdue, or never rotated.
+    pub fn has_attention(&self) -> bool {
+        !self.due.is_empty() || !self.overdue.is_empty() || !self.never_rotated.is_empty()
+    }
+
+    /// Format the report as plain text lines sorted by key id, ending with
+    /// `ok: N fresh`. Derived directly from this report so text and JSON
+    /// output cannot drift.
+    pub fn format_text(&self) -> String {
+        let mut entries: Vec<(&str, String)> =
+            Vec::with_capacity(self.overdue.len() + self.due.len() + self.never_rotated.len());
+        for entry in &self.overdue {
+            entries.push((
+                entry.id.as_str(),
+                format!("{} overdue by {}d", entry.id, entry.days_over),
+            ));
+        }
+        for entry in &self.due {
+            entries.push((
+                entry.id.as_str(),
+                format!("{} due in {}d", entry.id, entry.days_left),
+            ));
+        }
+        for id in &self.never_rotated {
+            entries.push((id.as_str(), format!("{id} never rotated")));
+        }
+        entries.sort_by(|a, b| a.0.cmp(b.0));
+        let mut lines: Vec<String> = entries.into_iter().map(|(_, line)| line).collect();
+        lines.push(format!("ok: {} fresh", self.fresh));
+        lines.join("\n")
+    }
+}
+
+/// Days since 1970-01-01 using Howard Hinnant's civil-from-date algorithm.
+pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(y) - i64::from(m <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(m);
+    let d = u64::from(d);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + (doe as i64) - 719_468
+}
+
+/// Civil date `(year, month, day)` from days since 1970-01-01 using
+/// Howard Hinnant's inverse algorithm.
+pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + i64::from(m <= 2);
+    (y as i32, m as u32, d as u32)
+}
+
+/// Current system date in UTC as `(year, month, day)`.
+pub fn today_utc() -> (i32, u32, u32) {
+    let secs = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    };
+    let days = secs.div_euclid(86_400);
+    civil_from_days(days)
+}
+
+/// Format a civil date as `YYYY-MM-DD`.
+pub fn format_date((y, m, d): (i32, u32, u32)) -> String {
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// A registry of key references, loaded from a TOML file (`[[keys]]`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -198,6 +341,36 @@ impl Registry {
         let mut keys = self.keys.clone();
         keys.sort_by(|a, b| a.id.cmp(&b.id));
         Self { keys }
+    }
+
+    /// Build a rotation status report for `today`, sorted by key id.
+    pub fn rotation_report(&self, today: (i32, u32, u32)) -> RotationReport {
+        let sorted = self.sorted_by_id();
+        let mut due = Vec::new();
+        let mut overdue = Vec::new();
+        let mut never_rotated = Vec::new();
+        let mut fresh = 0usize;
+        for key in sorted.keys {
+            match key.rotation.status_on(today) {
+                RotationStatus::Fresh => fresh += 1,
+                RotationStatus::DueSoon { days_left } => due.push(DueEntry {
+                    id: key.id,
+                    days_left,
+                }),
+                RotationStatus::Overdue { days_over } => overdue.push(OverdueEntry {
+                    id: key.id,
+                    days_over,
+                }),
+                RotationStatus::NeverRotated => never_rotated.push(key.id),
+            }
+        }
+        RotationReport {
+            today: format_date(today),
+            due,
+            overdue,
+            never_rotated,
+            fresh,
+        }
     }
 }
 
