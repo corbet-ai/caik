@@ -441,3 +441,93 @@ fn caik_check_usage_errors_exit_two() {
         "stderr: {stderr}"
     );
 }
+
+#[test]
+fn valid_long_paths_and_ids_are_accepted() {
+    let valid = r#"
+[[keys]]
+id = "openai-production-west-2026-main"
+kind = "api-key"
+[keys.holder]
+env = { name = "OPENAI_PROD_KEY" }
+
+[[keys]]
+id = "builder-key"
+kind = "ssh-key"
+[keys.holder]
+file = { path = "keys/production-builder/id_ed25519" }
+
+[[keys]]
+id = "cert-key"
+kind = "certificate"
+[keys.holder]
+sops_path = { path = "secrets/production/eu-central/cert.yaml" }
+"#;
+    let registry = caik::Registry::from_toml_str(valid).expect("valid long paths and id accepted");
+    assert_eq!(registry.keys.len(), 3);
+
+    // An actual 32-char mixed secret token must still be rejected in each field.
+    let part_a = "01234567";
+    let part_b = "89abcdef";
+    let part_c = "01234567";
+    let part_d = "89abcdef";
+    let token = [part_a, part_b, part_c, part_d].concat();
+    let cases = [
+        (
+            "secret-shaped-id",
+            format!(
+                "[[keys]]\nid = \"{token}\"\nkind = \"api-key\"\n[keys.holder]\nenv = {{ name = \"SOME_KEY\" }}\n"
+            ),
+        ),
+        (
+            "secret-shaped-file-path",
+            format!(
+                "[[keys]]\nid = \"file-key\"\nkind = \"ssh-key\"\n[keys.holder]\nfile = {{ path = \"keys/{token}\" }}\n"
+            ),
+        ),
+        (
+            "secret-shaped-sops-path",
+            format!(
+                "[[keys]]\nid = \"sops-key\"\nkind = \"certificate\"\n[keys.holder]\nsops_path = {{ path = \"secrets/{token}\" }}\n"
+            ),
+        ),
+    ];
+    // A random token in base64url: its hyphens and underscores must not hide it.
+    let dashed = ["Zk3-", "qP9x_", "Lm27RtVw", "-aB4", "cD8eF1gH", "_j5K"].concat();
+    let id = format!(
+        "[[keys]]\nid = \"{dashed}\"\nkind = \"api-key\"\n[keys.holder]\nenv = {{ name = \"SOME_KEY\" }}\n"
+    );
+    let err = caik::Registry::from_toml_str(&id).expect_err("dashed token must be rejected");
+    assert_eq!(err.kind, "secret-shaped-id");
+
+    for (expected_kind, input) in cases {
+        let err = caik::Registry::from_toml_str(&input).expect_err("token must be rejected");
+        assert_eq!(err.kind, expected_kind);
+        assert!(!err.to_string().contains(&token));
+    }
+}
+
+#[test]
+fn curdir_only_paths_are_rejected() {
+    for (expected_kind, holder) in [
+        ("file-path", r#"file = { path = "." }"#),
+        ("sops-path", r#"sops_path = { path = "./" }"#),
+        ("file-path", r#"file = { path = "./." }"#),
+    ] {
+        let input = format!(
+            "[[keys]]\nid = \"bad-curdir\"\nkind = \"certificate\"\n[keys.holder]\n{holder}\n"
+        );
+        let err = caik::Registry::from_toml_str(&input).expect_err("curdir-only path must fail");
+        assert_eq!(err.kind, expected_kind, "{holder}");
+        assert_eq!(err.subject, "bad-curdir", "{holder}");
+    }
+
+    let ok = r#"
+[[keys]]
+id = "ok-curdir-prefix"
+kind = "certificate"
+[keys.holder]
+sops_path = { path = "./secrets/cert.yaml" }
+"#;
+    caik::Registry::from_toml_str(ok).expect("./ prefixed file path remains accepted");
+}

@@ -427,16 +427,21 @@ fn validate_relative_path(path: &str, kind: &'static str, subject: &str) -> Resu
     if p.is_absolute() {
         return Err(KeyError::new("absolute-path", subject));
     }
+    let mut has_normal = false;
     for component in p.components() {
         match component {
             std::path::Component::ParentDir => {
                 return Err(KeyError::new("path-traversal", subject));
             }
-            std::path::Component::Normal(_) | std::path::Component::CurDir => {}
+            std::path::Component::Normal(_) => has_normal = true,
+            std::path::Component::CurDir => {}
             std::path::Component::RootDir | std::path::Component::Prefix(_) => {
                 return Err(KeyError::new("absolute-path", subject));
             }
         }
+    }
+    if !has_normal {
+        return Err(KeyError::new(kind, subject));
     }
     Ok(())
 }
@@ -586,19 +591,28 @@ fn contains_at_word_boundary(haystack: &str, needle: &str) -> bool {
     false
 }
 
+/// Whether `value` holds a run of 32 or more token characters that looks random.
+///
+/// `-`, `_` and `/` join a run and do not end it: many keys are written in
+/// base64url and hold them. A long id or path made of plain words is told apart by
+/// its pieces: in a random token some piece is long or mixes letters and digits,
+/// while the pieces of `openai-production-west-2026-main` do neither.
 fn has_long_token(value: &str) -> bool {
-    let mut run: usize = 0;
-    for c in value.chars() {
-        if is_token_char(c) {
-            run += 1;
-            if run >= 32 {
-                return true;
-            }
-        } else {
-            run = 0;
-        }
-    }
-    false
+    value
+        .split(|c| !is_token_char(c))
+        .any(|run| run.len() >= 32 && run.split(['-', '_', '/']).any(looks_random))
+}
+
+/// Eight characters of a piece may be a word or a date; mixed, they are hardly
+/// either. `ed25519` has seven.
+fn looks_random(piece: &str) -> bool {
+    let classes = [
+        piece.bytes().any(|b| b.is_ascii_lowercase()),
+        piece.bytes().any(|b| b.is_ascii_uppercase()),
+        piece.bytes().any(|b| b.is_ascii_digit()),
+        piece.bytes().any(|b| matches!(b, b'+' | b'=')),
+    ];
+    piece.len() >= 32 || piece.len() >= 8 && classes.iter().filter(|c| **c).count() >= 2
 }
 
 fn is_token_char(c: char) -> bool {
