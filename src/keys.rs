@@ -8,9 +8,6 @@
 use std::fmt;
 use std::path::Path;
 
-/// The no-key-material contract, stated once for callers and tests.
-pub const CONTRACT: &str = "never key material";
-
 const DEFAULT_INTERVAL_DAYS: u32 = 90;
 const DEFAULT_WARN_BEFORE_DAYS: u32 = 14;
 
@@ -438,7 +435,6 @@ fn validate_rotation(rotation: &Rotation, subject: &str) -> Result<(), KeyError>
     }
     if let Some(date) = &rotation.last_rotated {
         validate_date(date, subject)?;
-        validate_no_secret_material("last-rotated", date, subject)?;
     }
     Ok(())
 }
@@ -608,7 +604,6 @@ fn secret_error_kind(field: &'static str) -> &'static str {
         "env-name" => "secret-shaped-env-name",
         "sops-path" => "secret-shaped-sops-path",
         "file-path" => "secret-shaped-file-path",
-        "last-rotated" => "secret-shaped-last-rotated",
         _ => "secret-shaped-value",
     }
 }

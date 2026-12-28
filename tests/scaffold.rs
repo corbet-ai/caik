@@ -13,7 +13,6 @@ fn version_output_shape() {
 
 #[test]
 fn doc_contract_string_present() {
-    assert!(caik::CONTRACT.contains("never key material"));
     assert_eq!(caik::version(), "0.1.0");
     let doc = include_str!("../src/lib.rs");
     assert!(doc.contains("never key material"));

@@ -10,9 +10,8 @@
 pub mod keys;
 
 pub use keys::{
-    CONTRACT, DueEntry, Holder, KeyError, KeyKind, KeyRef, OverdueEntry, Registry, Rotation,
-    RotationReport, RotationStatus, civil_from_days, days_from_civil, format_date, parse_date,
-    today_utc,
+    DueEntry, Holder, KeyError, KeyKind, KeyRef, OverdueEntry, Registry, Rotation, RotationReport,
+    RotationStatus, civil_from_days, days_from_civil, format_date, parse_date, today_utc,
 };
 
 pub fn version() -> &'static str {
