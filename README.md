@@ -5,9 +5,7 @@
 <!-- ccid:security:end -->
 
 `caik` is the Keys piece of the `cai` family: credential references,
-certificates and their rotation metadata. Tools ask for a bucket (kind
-and tier), never a model, and `caik` answers with a reference — the name
-of an environment variable or a file — never with a secret value.
+certificates and their rotation metadata.
 
 ## The rule
 

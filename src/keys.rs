@@ -35,23 +35,6 @@ pub enum KeyKind {
     SshKey,
 }
 
-impl KeyKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ApiKey => "api-key",
-            Self::OauthToken => "oauth-token",
-            Self::Certificate => "certificate",
-            Self::SshKey => "ssh-key",
-        }
-    }
-}
-
-impl fmt::Display for KeyKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 /// Where a secret lives. Exactly one location form; never the secret itself.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

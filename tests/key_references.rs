@@ -143,21 +143,25 @@ sops_path = { path = "../secrets/cert.yaml" }
 fn secret_shaped_id_rejected() {
     // Assembled at run time from pieces on separate lines so the full
     // fake key never appears as one literal (see RULES.md).
-    let fake = ["sk", "-", "test", "0123456789abcdef0123456789"].concat();
-    let input = format!(
-        r#"
+    for fake in [
+        ["sk", "-", "test", "0123456789abcdef0123456789"].concat(),
+        ["sk", "-", "test1234"].concat(),
+    ] {
+        let input = format!(
+            r#"
 [[keys]]
 id = "{fake}"
 kind = "api-key"
 [keys.holder]
 env = {{ name = "SOME_API_KEY" }}
 "#
-    );
-    let err = caik::Registry::from_toml_str(&input).expect_err("secret-shaped id must fail");
-    assert_eq!(err.kind, "secret-shaped-id");
-    // The error must not echo the offending value.
-    let msg = err.to_string();
-    assert!(!msg.contains(&fake));
+        );
+        let err = caik::Registry::from_toml_str(&input).expect_err("secret-shaped id must fail");
+        assert_eq!(err.kind, "secret-shaped-id");
+        // The error must not echo the offending value.
+        let msg = err.to_string();
+        assert!(!msg.contains(&fake));
+    }
 }
 
 #[test]
@@ -382,29 +386,33 @@ env = { name = "EXAMPLE_API_KEY" }
 fn caik_check_rejects_secret_shaped_id_without_echoing_value() {
     // Assembled at run time from pieces so the full fake key never
     // appears as one literal on a source line (see RULES.md).
-    let fake = ["sk", "-", "test", "0123456789abcdef0123456789"].concat();
-    let contents = format!(
-        r#"
+    for fake in [
+        ["sk", "-", "test", "0123456789abcdef0123456789"].concat(),
+        ["sk", "-", "test1234"].concat(),
+    ] {
+        let contents = format!(
+            r#"
 [[keys]]
 id = "{fake}"
 kind = "api-key"
 [keys.holder]
 env = {{ name = "SOME_API_KEY" }}
 "#
-    );
-    let file = write_temp_registry(&contents);
-    let out = caik()
-        .args(["check", file.path().to_str().expect("utf8 path")])
-        .output()
-        .expect("run caik check");
-    assert_eq!(out.status.code(), Some(1));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("error: secret-shaped-id: registry"),
-        "stderr: {stderr}"
-    );
-    assert!(!stderr.contains(&fake), "stderr echoed fake key: {stderr}");
-    assert!(!String::from_utf8_lossy(&out.stdout).contains(&fake));
+        );
+        let file = write_temp_registry(&contents);
+        let out = caik()
+            .args(["check", file.path().to_str().expect("utf8 path")])
+            .output()
+            .expect("run caik check");
+        assert_eq!(out.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("error: secret-shaped-id: registry"),
+            "stderr: {stderr}"
+        );
+        assert!(!stderr.contains(&fake), "stderr echoed fake key: {stderr}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains(&fake));
+    }
 }
 
 #[test]
